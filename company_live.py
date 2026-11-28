@@ -130,7 +130,9 @@ def hire(data_dir: str, dept_key: str, post: str = "") -> Dict[str, Any]:
 def adjust_cash(data_dir: str, delta: float, reason: str = "") -> Dict[str, Any]:
     """按动作调现金（批预算、赔偿、首月成本都走这里）。"""
     state = load(data_dir)
-    state["cash_delta"] = round(float(state.get("cash_delta") or 0) + float(delta or 0), 2)
+    delta = float(delta or 0)
+    state["cash_delta"] = round(float(state.get("cash_delta") or 0) + delta, 2)
+    state["operating_cash"] = round(float(state.get("operating_cash") or 0) + delta, 2)
     if reason:
         _log(state, reason)
     save(data_dir, state)
@@ -276,3 +278,306 @@ def report(data_dir: str) -> Dict[str, Any]:
 
 def timeline(data_dir: str) -> List[str]:
     return list(reversed(load(data_dir).get("log") or []))
+
+
+# ---------------------------------------------------------------------------
+# 真正经营层：客户 / 合同 / 发票 / 回款 / 供应商 / 项目 / 日结
+# ---------------------------------------------------------------------------
+
+def _ensure_ops(state):
+    state.setdefault("customers", [])
+    state.setdefault("contracts", [])
+    state.setdefault("invoices", [])
+    state.setdefault("projects", [])
+    state.setdefault("suppliers", [])
+    state.setdefault("operating_cash", 0.0)
+    state.setdefault("receivable", 0.0)
+    state.setdefault("payable", 0.0)
+    state.setdefault("kpi", {})
+    state.setdefault("financing", [])
+    state.setdefault("debt", 0.0)
+    state.setdefault("equity", 0.0)
+    state.setdefault("pledged_receivables", [])
+    state.setdefault("receivable_financing", [])
+    state.setdefault("pledged_amount", 0.0)
+    return state
+
+def _op_id(prefix):
+    return "%s-%d" % (prefix, int(time.time() * 1000))
+
+
+def loan_received(data_dir: str, loan_id: str, amount: float, months: int = 12,
+                  rate: float = 0.0, lender: str = "银行") -> Dict[str, Any]:
+    """融资到账：只由 Terminal 在银行放款成功后调用。
+    贷款本金进入经营现金，同时进入公司负债；绝不记作经营收入。
+    """
+    state = _ensure_ops(load(data_dir))
+    amount = round(float(amount or 0), 2)
+    if amount <= 0 or not loan_id:
+        return {"ok": False, "reason": "融资金额或贷款编号不对"}
+    if any(str(x.get("loan_id")) == str(loan_id) for x in state["financing"]):
+        row = next(x for x in state["financing"] if str(x.get("loan_id")) == str(loan_id))
+        return {"ok": True, "repeated": True, "financing": dict(row), "operating_cash": state["operating_cash"]}
+    row = {"loan_id": str(loan_id), "principal": amount, "outstanding": amount,
+           "months": int(months or 12), "rate": float(rate or 0), "lender": lender,
+           "status": "active", "at": time.strftime("%Y-%m-%d %H:%M")}
+    state["financing"].append(row)
+    state["debt"] = round(float(state.get("debt") or 0) + amount, 2)
+    state["operating_cash"] = round(float(state.get("operating_cash") or 0) + amount, 2)
+    _log(state, "银行融资到账 %s，%.2f 万；负债增加 %.2f 万" % (loan_id, amount, amount))
+    save(data_dir, state)
+    return {"ok": True, "financing": dict(row), "debt": state["debt"],
+            "operating_cash": state["operating_cash"]}
+
+
+def loan_repaid(data_dir: str, loan_id: str, amount: float, principal_paid: float = None,
+                interest_paid: float = 0.0) -> Dict[str, Any]:
+    """融资还款：银行先成功扣回后，由 Terminal 回写公司负债与现金。"""
+    state = _ensure_ops(load(data_dir))
+    amount = round(float(amount or 0), 2)
+    for row in state["financing"]:
+        if str(row.get("loan_id")) != str(loan_id):
+            continue
+        paid = min(amount, float(row.get("outstanding") or 0) + max(0.0, float(interest_paid or 0)))
+        principal = min(float(row.get("outstanding") or 0), paid if principal_paid is None else max(0.0, float(principal_paid)))
+        interest = max(0.0, paid - principal)
+        row["outstanding"] = round(float(row.get("outstanding") or 0) - principal, 2)
+        if row["outstanding"] <= 0.01:
+            row["outstanding"] = 0.0
+            row["status"] = "closed"
+        state["debt"] = round(max(0.0, float(state.get("debt") or 0) - principal), 2)
+        state["operating_cash"] = round(float(state.get("operating_cash") or 0) - paid, 2)
+        _log(state, "偿还银行贷款 %s，%.2f 万（本金 %.2f，利息 %.2f）；剩余负债 %.2f 万" %
+             (loan_id, paid, principal, interest, state["debt"]))
+        save(data_dir, state)
+        return {"ok": True, "paid": paid, "principal_paid": principal, "interest_paid": interest,
+                "debt": state["debt"], "operating_cash": state["operating_cash"], "financing": dict(row)}
+    return {"ok": False, "reason": "公司没有这笔融资"}
+
+def pledge_receivable(data_dir: str, loan_id: str, contract_id: str,
+                      amount: float, invoice_id: str = "") -> Dict[str, Any]:
+    """锁定未回款应收作为贷款质押；不改变 receivable 资产余额。"""
+    state = _ensure_ops(load(data_dir))
+    amount = round(float(amount or 0), 2)
+    loan_id, contract_id, invoice_id = str(loan_id or "").strip(), str(contract_id or "").strip(), str(invoice_id or "").strip()
+    if not loan_id or not contract_id or amount <= 0:
+        return {"ok": False, "reason": "缺少 loan_id、contract_id 或有效质押金额"}
+    contract = next((x for x in state["contracts"] if str(x.get("id")) == contract_id), None)
+    if not contract:
+        return {"ok": False, "reason": "没有这份合同"}
+    remaining = max(0.0, float(contract.get("amount") or 0) - float(contract.get("received") or 0))
+    already = sum(float(x.get("pledged_amount") or 0) - float(x.get("released_amount") or 0)
+                  for x in state["pledged_receivables"]
+                  if str(x.get("contract_id")) == contract_id and x.get("status") == "active")
+    available = max(0.0, remaining - already)
+    amount = round(min(amount, available), 2)
+    if amount <= 0:
+        return {"ok": False, "reason": "这份应收没有可质押余额"}
+    if any(str(x.get("loan_id")) == loan_id and x.get("status") == "active" for x in state["pledged_receivables"]):
+        return {"ok": False, "reason": "这笔贷款已经存在应收质押"}
+    row = {"id": _op_id("PLEDGE"), "loan_id": loan_id, "contract_id": contract_id,
+           "invoice_id": invoice_id, "customer": contract.get("customer", ""),
+           "pledged_amount": amount, "released_amount": 0.0, "status": "active", "created_at": _now()}
+    state["pledged_receivables"].append(row)
+    state["pledged_amount"] = round(float(state.get("pledged_amount") or 0) + amount, 2)
+    state["receivable_financing"].append({"loan_id": loan_id, "contract_id": contract_id,
+                                          "amount": amount, "status": "active", "at": _now()})
+    _log(state, "应收质押 %s／%s，%.2f 万；未回款应收仍为资产" % (loan_id, contract_id, amount))
+    save(data_dir, state)
+    return {"ok": True, "pledge": dict(row), "available_after": round(available - amount, 2),
+            "receivable": round(float(state["receivable"]), 2)}
+
+def release_receivable(data_dir: str, loan_id: str, amount: float = 0.0,
+                       reason: str = "release") -> Dict[str, Any]:
+    """释放贷款对应的应收质押权利；不改变 receivable。"""
+    state = _ensure_ops(load(data_dir))
+    loan_id = str(loan_id or "").strip()
+    remaining = max(0.0, float(amount or 0))
+    released = 0.0
+    for row in state["pledged_receivables"]:
+        if str(row.get("loan_id")) != loan_id or row.get("status") != "active":
+            continue
+        locked = max(0.0, float(row.get("pledged_amount") or 0) - float(row.get("released_amount") or 0))
+        take = locked if remaining <= 0 else min(locked, remaining)
+        if take <= 0:
+            continue
+        row["released_amount"] = round(float(row.get("released_amount") or 0) + take, 2)
+        released += take
+        remaining = max(0.0, remaining - take)
+        if row["released_amount"] >= float(row.get("pledged_amount") or 0) - 0.01:
+            row["released_amount"] = float(row.get("pledged_amount") or 0)
+            row["status"] = "released"
+    if released:
+        state["pledged_amount"] = round(max(0.0, float(state.get("pledged_amount") or 0) - released), 2)
+        for item in state["receivable_financing"]:
+            if str(item.get("loan_id")) == loan_id and item.get("status") == "active":
+                item["amount"] = round(max(0.0, float(item.get("amount") or 0) - released), 2)
+                if item["amount"] <= 0.01:
+                    item["amount"], item["status"] = 0.0, "released"
+        _log(state, "释放应收质押 %s，%.2f 万（%s）" % (loan_id, released, reason))
+        save(data_dir, state)
+    return {"ok": True, "released": round(released, 2), "pledged_amount": round(float(state.get("pledged_amount") or 0), 2)}
+
+def _release_pledge_for_collection(state: Dict[str, Any], contract_id: str, amount: float) -> float:
+    left, released = max(0.0, float(amount or 0)), 0.0
+    for row in state["pledged_receivables"]:
+        if left <= 0:
+            break
+        if str(row.get("contract_id")) != str(contract_id) or row.get("status") != "active":
+            continue
+        locked = max(0.0, float(row.get("pledged_amount") or 0) - float(row.get("released_amount") or 0))
+        take = min(locked, left)
+        if take <= 0:
+            continue
+        row["released_amount"] = round(float(row.get("released_amount") or 0) + take, 2)
+        released += take
+        left -= take
+        if row["released_amount"] >= float(row.get("pledged_amount") or 0) - 0.01:
+            row["released_amount"] = float(row.get("pledged_amount") or 0)
+            row["status"] = "released"
+    if released:
+        state["pledged_amount"] = round(max(0.0, float(state.get("pledged_amount") or 0) - released), 2)
+        for item in state["receivable_financing"]:
+            if str(item.get("contract_id")) == str(contract_id) and item.get("status") == "active":
+                item["amount"] = round(max(0.0, float(item.get("amount") or 0) - released), 2)
+                if item["amount"] <= 0.01:
+                    item["amount"], item["status"] = 0.0, "released"
+    return released
+
+def add_customer(data_dir: str, name: str, sector: str = "政企",
+                credit: float = 0.0) -> Dict[str, Any]:
+    state = _ensure_ops(load(data_dir))
+    name = str(name or "").strip()
+    if not name:
+        return {"ok": False, "reason": "客户名称不能为空"}
+    if any(str(x.get("name")) == name for x in state["customers"]):
+        return {"ok": False, "reason": "客户已经存在"}
+    row = {"id": _op_id("CUS"), "name": name, "sector": sector or "政企",
+           "credit": round(float(credit or 0), 2), "status": "active", "created_at": _now()}
+    state["customers"].append(row)
+    _log(state, "新增客户 %s（%s）" % (name, row["sector"]))
+    save(data_dir, state)
+    return {"ok": True, "customer": row}
+
+def create_contract(data_dir: str, customer: str, title: str, amount: float,
+                    gross_margin: float = 0.35, cycle_days: int = 90) -> Dict[str, Any]:
+    state = _ensure_ops(load(data_dir))
+    amount = round(float(amount or 0), 2)
+    if amount <= 0: return {"ok": False, "reason": "合同金额必须大于 0"}
+    customer = str(customer or "").strip() or "未命名客户"
+    row = {"id": _op_id("CTR"), "customer": customer, "title": str(title or "项目合同"),
+           "amount": amount, "gross_margin": max(0.0, min(0.95, float(gross_margin or 0.35))),
+           "cost_estimate": round(amount * (1 - max(0.0, min(0.95, float(gross_margin or 0.35)))), 2),
+           "received": 0.0, "status": "signed", "signed_at": _now(),
+           "due_at": time.strftime("%Y-%m-%d", time.localtime(time.time() + max(1, int(cycle_days or 90))*86400))}
+    state["contracts"].append(row)
+    # 签约只形成合同与应收，不提前虚构现金流；真实成本在项目/支出发生时落账。
+    state["receivable"] = round(float(state.get("receivable") or 0) + amount, 2)
+    _log(state, "签约 %s／%s，合同 %.2f 万，应收形成" % (customer, row["title"], amount))
+    save(data_dir, state)
+    return {"ok": True, "contract": row, "operating_cash": state["operating_cash"]}
+
+def invoice(data_dir: str, contract_id: str, amount: float = 0.0) -> Dict[str, Any]:
+    state = _ensure_ops(load(data_dir))
+    for contract in state["contracts"]:
+        if contract.get("id") == contract_id:
+            remaining = max(0.0, float(contract["amount"]) - float(contract.get("received") or 0))
+            amount = round(min(remaining, float(amount or remaining)), 2)
+            if amount <= 0: return {"ok": False, "reason": "没有可开票金额"}
+            row = {"id": _op_id("INV"), "contract": contract_id, "customer": contract["customer"],
+                   "amount": amount, "status": "issued", "issued_at": _now()}
+            state["invoices"].append(row)
+            _log(state, "开票 %s，金额 %.2f 万" % (contract["customer"], amount))
+            save(data_dir, state)
+            return {"ok": True, "invoice": row}
+    return {"ok": False, "reason": "没有这份合同"}
+
+def receive(data_dir: str, contract_id: str, amount: float) -> Dict[str, Any]:
+    state = _ensure_ops(load(data_dir))
+    amount = round(float(amount or 0), 2)
+    if amount <= 0: return {"ok": False, "reason": "回款必须大于 0"}
+    for contract in state["contracts"]:
+        if contract.get("id") == contract_id:
+            remaining = max(0.0, float(contract["amount"]) - float(contract.get("received") or 0))
+            got = min(amount, remaining)
+            contract["received"] = round(float(contract.get("received") or 0) + got, 2)
+            state["receivable"] = max(0.0, round(float(state.get("receivable") or 0) - got, 2))
+            state["operating_cash"] = round(float(state.get("operating_cash") or 0) + got, 2)
+            released = _release_pledge_for_collection(state, contract_id, got)
+            if contract["received"] >= contract["amount"] - 0.01: contract["status"] = "paid"
+            _log(state, "客户回款 %s %.2f 万%s" % (contract["customer"], got, ("；释放质押 %.2f 万" % released) if released else ""))
+            save(data_dir, state)
+            return {"ok": True, "contract": dict(contract), "received": got,
+                    "released_pledge": round(released, 2), "operating_cash": state["operating_cash"]}
+    return {"ok": False, "reason": "没有这份合同"}
+
+def project(data_dir: str, name: str, department: str = "方案部",
+            budget: float = 0.0, progress: float = 0.0) -> Dict[str, Any]:
+    state = _ensure_ops(load(data_dir))
+    row = {"id": _op_id("PRJ"), "name": str(name or "未命名项目"),
+           "department": department or "方案部", "budget": round(float(budget or 0), 2),
+           "spent": 0.0, "progress": max(0.0, min(1.0, float(progress or 0))),
+           "status": "running", "created_at": _now()}
+    state["projects"].append(row)
+    _log(state, "启动项目 %s，预算 %.2f 万" % (row["name"], row["budget"]))
+    save(data_dir, state)
+    return {"ok": True, "project": row}
+
+def spend(data_dir: str, amount: float, reason: str = "经营支出") -> Dict[str, Any]:
+    state = _ensure_ops(load(data_dir))
+    amount = round(float(amount or 0), 2)
+    if amount <= 0: return {"ok": False, "reason": "支出必须大于 0"}
+    state["operating_cash"] = round(float(state.get("operating_cash") or 0) - amount, 2)
+    _log(state, "经营支出 %.2f 万（已支付）：%s" % (amount, reason))
+    save(data_dir, state)
+    return {"ok": True, "amount": amount, "operating_cash": state["operating_cash"]}
+
+def payroll(data_dir: str, month: str = "") -> Dict[str, Any]:
+    """月度发薪：按当前有效员工的月薪形成一次真实经营支出。"""
+    state = _ensure_ops(load(data_dir))
+    period = str(month or time.strftime("%Y-%m"))
+    if str(state.get("payroll_period") or "") == period:
+        return {"ok": True, "repeated": True, "period": period, "amount": state.get("payroll_amount", 0)}
+    people = [x for x in state.get("hired", []) if x.get("status", "active") != "left"]
+    amount = round(sum(float(str(x.get("salary") or 0).replace("万", "")) for x in people), 2)
+    # company.py 的薪资口径为“万元/月”；经营现金同口径。
+    state["operating_cash"] = round(float(state.get("operating_cash") or 0) - amount, 2)
+    state["payroll_period"] = period
+    state["payroll_amount"] = amount
+    _log(state, "月度发薪 %.2f 万，员工 %d 人" % (amount, len(people)))
+    save(data_dir, state)
+    return {"ok": True, "period": period, "amount": amount, "employees": len(people),
+            "operating_cash": state["operating_cash"]}
+
+def tick(data_dir: str) -> Dict[str, Any]:
+    state = _ensure_ops(load(data_dir))
+    today = time.strftime("%Y-%m-%d")
+    last = str(state.get("ops_last_tick") or "")
+    if last == today:
+        return snapshot(data_dir)
+    state["ops_last_tick"] = today
+    for p in state["projects"]:
+        if p.get("status") == "running":
+            p["progress"] = min(1.0, round(float(p.get("progress") or 0) + 0.08, 2))
+            if p["progress"] >= 1.0: p["status"] = "delivered"
+    _log(state, "经营日结：项目推进，回款/应收 %.2f 万" % float(state.get("receivable") or 0))
+    save(data_dir, state)
+    return snapshot(data_dir)
+
+def snapshot(data_dir: str) -> Dict[str, Any]:
+    state = _ensure_ops(load(data_dir))
+    active = [x for x in state["contracts"] if x.get("status") != "paid"]
+    running = [x for x in state["projects"] if x.get("status") == "running"]
+    return {
+        "customers": len(state["customers"]), "contracts": len(state["contracts"]),
+        "pledged_receivables": list(state.get("pledged_receivables") or [])[-20:],
+        "pledged_amount": round(float(state.get("pledged_amount") or 0), 2),
+        "receivable_available_for_finance": round(max(0.0, float(state.get("receivable") or 0) - float(state.get("pledged_amount") or 0)), 2),
+        "receivable_financing": list(state.get("receivable_financing") or [])[-20:],
+        "payroll_period": str(state.get("payroll_period") or ""), "payroll_amount": round(float(state.get("payroll_amount") or 0), 2),
+        "active_contracts": len(active), "receivable": round(float(state["receivable"] or 0), 2),
+        "operating_cash": round(float(state["operating_cash"] or 0), 2),
+        "projects_running": len(running), "projects": list(state["projects"][-20:]),
+        "contracts": list(state["contracts"][-20:]), "invoices": list(state["invoices"][-20:]),
+        "customers_live": list(state["customers"][-20:]), "events": list(state.get("log") or [])[-20:],
+    }
