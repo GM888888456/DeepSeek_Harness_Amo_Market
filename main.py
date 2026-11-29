@@ -478,6 +478,7 @@ class AmoMarketPlugin(Star):
             if ops is None:
                 return {"ok": False, "msg": "日常层没加载上"}
             res = ops.decide(data_dir, target, "approve" if action == "approve" else "reject", note)
+            self._nexus = None  # 批红后让枢纽缓存失效，面板刷新立即可见最新待办
             if res.get("ok") and res.get("cash_delta") and cl is not None:
                 cl.adjust_cash(data_dir, res["cash_delta"],
                                "批「%s」占款 %.0f 万" % (res["doc"]["title"], abs(res["cash_delta"])))
@@ -488,6 +489,7 @@ class AmoMarketPlugin(Star):
                 return {"ok": False, "msg": "日常层没加载上"}
             key = "bonus" if action == "bonus" else ("cut" if action == "cut" else target)
             res = ops.set_policy(data_dir, key or target)
+            self._nexus = None  # 变更政策后同步刷新
             if res.get("ok") and cl is not None:
                 pick = (res.get("policy") or {}).get("id")
                 delta = -1200.0 if pick == "bonus" else 460.0

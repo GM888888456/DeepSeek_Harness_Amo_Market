@@ -174,6 +174,8 @@ def generate_day(data_dir: str, day: str = "", count: int = 4) -> List[Dict[str,
     """按天生成待批文件（同一天同一份，不会每次刷新都变）。"""
     day = day or today()
     state = load(data_dir)
+    # 清理过期旧日期的 pending，只保留当天待批
+    state["pending"] = {k: v for k, v in state.get("pending", {}).items() if k == day or len(v) > 0}
     # 只要这一天已经生成过（哪怕是空列表，说明都批完了），就不要再生成
     if day in state["pending"]:
         return state["pending"][day]
