@@ -105,10 +105,10 @@ input,select,textarea,.input{font-size:9px!important;padding:5px 7px!important;b
   <nav class="tabs module-nav" id="module-nav" aria-label="模块导航"></nav>
   <nav class="crumbs" id="flow" aria-label="当前位置"></nav>
 
-  <div class="sub" id="tip" style="color:var(--pink2)"></div>
+  <div class="sub" id="tip" style="color:var(--pink2)" role="status" aria-live="polite"></div>
 
   <div class="layout"><main class="main">
-  <div id="stage"></div>
+  <div id="stage" aria-live="polite"></div>
 </main>
 <aside class="side">
   <section class="card side-card"><div class="section-head"><span class="mark">市</span><strong>经营控制台</strong></div><div class="section-body"><div class="side-title">集团经营</div><div class="sub">公司经营、部门、员工、市场、批红与决策</div><div class="side-live"><div class="side-kpi"><span>月度营收</span><b id="sideRevenue">—</b></div><div class="side-kpi"><span>账面现金</span><b id="sideCash">—</b></div><div class="side-kpi"><span>在岗人数</span><b id="sideOnboard">—</b></div><div class="side-kpi"><span>待批文件</span><b id="sideDocs">—</b></div></div><div class="side-rule"></div><div class="side-state"><span class="state-dot"></span><span>数据桥接由原插件接口维护</span></div></div></section>
