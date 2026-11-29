@@ -77,6 +77,16 @@ input,select,textarea,.input{font-size:9px!important;padding:5px 7px!important;b
 @media(orientation:landscape) and (max-height:620px){.layout{grid-template-columns:minmax(0,1.4fr) minmax(190px,.7fr)}.side{display:block}}
 @media(min-width:1200px){.layout{grid-template-columns:minmax(0,1fr) 260px}}
 </style>
+<style id="amo-v2-nav">
+.module-nav{display:grid!important;grid-template-columns:repeat(7,minmax(0,1fr))!important;gap:0!important;overflow:hidden!important}
+.module-nav .tab{min-width:0!important;white-space:nowrap!important}
+.crumbs{display:flex;align-items:center;gap:4px;min-height:18px;margin:0 0 6px;padding:0 2px;overflow:hidden}
+.crumbs .crumb{min-width:0;border:0;background:transparent;color:#839187;font:inherit;font-size:7px;padding:2px 4px;border-radius:2px}
+.crumbs .crumb:before{content:"/";color:#3b5544;margin-right:4px}
+.crumbs .crumb:first-child:before{content:"";margin:0}
+.crumbs .crumb.current{color:#58d68b;background:#12271a}
+@media(max-width:650px){.module-nav .tab{font-size:7px!important;padding:4px 1px!important}.crumbs{min-height:16px}}
+</style>
 </head>
 <body>
 <div class="wrap app">
@@ -85,7 +95,8 @@ input,select,textarea,.input{font-size:9px!important;padding:5px 7px!important;b
     <div class="clock" id="clock">--</div>
   </header>
 
-  <nav class="tabs" id="flow"></nav>
+  <nav class="tabs module-nav" id="module-nav" aria-label="模块导航"></nav>
+  <nav class="crumbs" id="flow" aria-label="当前位置"></nav>
 
   <div class="sub" id="tip" style="color:var(--pink2)"></div>
 
@@ -153,16 +164,24 @@ input,select,textarea,.input{font-size:9px!important;padding:5px 7px!important;b
   function S() { var m = {}; ((DATA && DATA.sections) || []).forEach(function (x) { m[x.id] = x; }); return m; }
   function I(id) { var s = S()[id]; return (s && s.items) || []; }
 
+  var moduleTabs = [["home","总览"],["docs","批红"],["strategy","决策"],["depts","部门"],["staff","人员"],["recruit","招聘"],["report","报表"]].map(function(x){return {s:x[0],t:x[1]};});
+  var activeModule = "home";
   function paintHead() {
+    var top = el("module-nav"); clear(top);
+    moduleTabs.forEach(function (item) {
+      var b = h("button", "tab" + (activeModule === item.s ? " on" : ""), item.t);
+      b.type = "button"; b.addEventListener("click", function () {
+        activeModule = item.s; nav = [{s:item.s,c:{},t:item.t}]; cur = 0; render();
+      }); top.appendChild(b);
+    });
     var f = el("flow"); clear(f);
     nav.slice(0, cur + 1).forEach(function (n, i) {
-      var b = h("button", "tab" + (i === cur ? " on" : ""), n.t || "—");
+      var b = h("button", "crumb" + (i === cur ? " current" : ""), n.t || "—");
       b.type = "button";
       b.addEventListener("click", function () { if (i < cur) { cur = i; render(); } });
       f.appendChild(b);
     });
   }
-
   function push(s, c, t) { nav = nav.slice(0, cur + 1); nav.push({ s: s, c: c || {}, t: t || "" }); cur = nav.length - 1; }
   function back() { if (cur > 0) { cur -= 1; render(); } }
   function home() { cur = 0; nav = nav.slice(0, 1); render(); }
