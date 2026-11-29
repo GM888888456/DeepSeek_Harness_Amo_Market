@@ -87,6 +87,12 @@ input,select,textarea,.input{font-size:9px!important;padding:5px 7px!important;b
 .crumbs .crumb.current{color:#58d68b;background:#12271a}
 @media(max-width:650px){.module-nav .tab{font-size:7px!important;padding:4px 1px!important}.crumbs{min-height:16px}}
 </style>
+<style id="amo-v2-live-side">
+.side-live{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:7px 0}
+.side-kpi{min-width:0;padding:6px;background:#0b100c;border:1px solid #29382e;border-radius:3px}
+.side-kpi span{display:block;font-size:7px;color:#839187}
+.side-kpi b{display:block;margin-top:3px;font-size:11px;color:#58d68b;font-weight:600;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+</style>
 </head>
 <body>
 <div class="wrap app">
@@ -104,7 +110,7 @@ input,select,textarea,.input{font-size:9px!important;padding:5px 7px!important;b
   <div id="stage"></div>
 </main>
 <aside class="side">
-  <section class="card side-card"><div class="section-head"><span class="mark">A</span><strong>经营控制台</strong></div><div class="section-body"><div class="side-title">集团经营</div><div class="sub">公司经营、部门、员工、市场、批红与决策</div><div class="side-rule"></div><div class="side-state"><span class="state-dot"></span><span>数据桥接由原插件接口维护</span></div></div></section>
+  <section class="card side-card"><div class="section-head"><span class="mark">A</span><strong>经营控制台</strong></div><div class="section-body"><div class="side-title">集团经营</div><div class="sub">公司经营、部门、员工、市场、批红与决策</div><div class="side-live"><div class="side-kpi"><span>月度营收</span><b id="sideRevenue">—</b></div><div class="side-kpi"><span>账面现金</span><b id="sideCash">—</b></div><div class="side-kpi"><span>在岗人数</span><b id="sideOnboard">—</b></div><div class="side-kpi"><span>待批文件</span><b id="sideDocs">—</b></div></div><div class="side-rule"></div><div class="side-state"><span class="state-dot"></span><span>数据桥接由原插件接口维护</span></div></div></section>
   <section class="card side-card"><div class="section-head"><span class="mark">i</span><strong>操作说明</strong></div><div class="section-body"><div class="sub">经营指标来自集团数据与经营报表；审批、会议和业务动作保留原接口。</div><div class="side-hint">页面导航支持逐级返回；业务卡片与操作按钮保持原有行为。</div></div></section>
 </aside></div>
 </div>
@@ -497,7 +503,13 @@ input,select,textarea,.input{font-size:9px!important;padding:5px 7px!important;b
     t.textContent = ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
   }
   clock(); setInterval(clock, 20000);
-  async function boot() { await reload(); render(); }
+  async function boot() { await reload();
+    if (el("sideRevenue")) el("sideRevenue").textContent = String(money(REP && REP.revenue_total));
+    if (el("sideCash")) el("sideCash").textContent = String(money(REP && REP.cash));
+    if (el("sideOnboard")) el("sideOnboard").textContent = String((REP && REP.onboard != null ? REP.onboard : "—") + " 人");
+    if (el("sideDocs")) el("sideDocs").textContent = String(I("docs").length + " 份");
+    render();
+  }
   wait(boot);
 })();
 </script>
