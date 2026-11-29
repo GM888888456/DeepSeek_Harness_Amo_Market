@@ -252,6 +252,25 @@ input,select,textarea,.input{font-size:9px!important;padding:5px 7px!important;b
 
   var V = {};
 
+  function searchable(c, items, placeholder, build) {
+    var input = document.createElement("input");
+    input.type = "search"; input.className = "input"; input.placeholder = placeholder;
+    input.setAttribute("aria-label", placeholder); input.style.margin = "8px 0";
+    var list = h("div");
+    (items || []).forEach(function (item) { list.appendChild(build(item)); });
+    var empty = h("div", "sub", "没有匹配的项目"); empty.hidden = true; list.appendChild(empty);
+    input.addEventListener("input", function () {
+      var q = input.value.trim().toLocaleLowerCase(), count = 0;
+      Array.prototype.forEach.call(list.children, function (node) {
+        if (node === empty) return;
+        var show = !q || node.textContent.toLocaleLowerCase().indexOf(q) >= 0;
+        node.hidden = !show; if (show) count++;
+      });
+      empty.hidden = count !== 0;
+    });
+    c.appendChild(input); c.appendChild(list);
+  }
+
   V.home = function (wrap) {
     var r = REP || {}, docs = I("docs"), st = I("strategy").filter(function (x) { return x.current; })[0];
     var q = I("quant");
@@ -392,11 +411,11 @@ input,select,textarea,.input{font-size:9px!important;padding:5px 7px!important;b
     var head = ctx && ctx.name ? ctx.name + " · 名册" : "名册";
     var right = total ? ("在册 " + total + " 人 · 抽样 " + list.length) : (list.length + " 人");
     var c = card(head, right);
-    list.forEach(function (s) {
+    searchable(c, list, "搜索姓名、岗位或部门", function (s) {
       var tail = s.fireable ? ("赔 " + money(s.price))
         : ((s.level || "") + "·" + (s.perf ? "绩效 " + s.perf : "")).replace(/^\·|\·$/, "");
-      c.appendChild(pick(s.name + (s.post ? "·" + s.post : ""), tail, {
-        onClick: function () { push("person", { id: s.dept_id, name: s.name, s: s }, s.name); render(); } }));
+      return pick(s.name + (s.post ? "·" + s.post : ""), tail, {
+        onClick: function () { push("person", { id: s.dept_id, name: s.name, s: s }, s.name); render(); } });
     });
     foot(c, "人的去留归人力部，这份只作参考。", [{ text: "返回", onClick: back }]);
     wrap.appendChild(c);
@@ -415,9 +434,9 @@ input,select,textarea,.input{font-size:9px!important;padding:5px 7px!important;b
     var list = I("recruit");
     if (ctx && ctx.id) list = list.filter(function (j) { return j.dept_id === ctx.id; });
     var c = card(ctx && ctx.name ? ctx.name + " · 招聘" : "招聘", list.length + " 个岗");
-    list.forEach(function (j) {
-      c.appendChild(pick(j.name, (j.salary || "") + " 万/月", {
-        onClick: function () { push("job", { id: j.dept_id, name: j.name, j: j }, j.name); render(); } }));
+    searchable(c, list, "搜索岗位名称或部门", function (j) {
+      return pick(j.name, (j.salary || "") + " 万/月", {
+        onClick: function () { push("job", { id: j.dept_id, name: j.name, j: j }, j.name); render(); } });
     });
     foot(c, "", [{ text: "返回", onClick: back }]);
     wrap.appendChild(c);
