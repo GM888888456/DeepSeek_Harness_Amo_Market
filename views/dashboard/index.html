@@ -537,7 +537,6 @@
   </header>
 
   <nav class="tabs" id="module-nav" aria-label="模块导航"></nav>
-  <nav class="crumbs" id="flow" aria-label="当前位置"></nav>
 
   <div class="sub" id="tip" style="color:var(--pink2)" role="status" aria-live="polite"></div>
 
@@ -612,13 +611,6 @@
         activeModule = item.s; nav = [{s:item.s,c:{},t:item.t}]; cur = 0; render();
       }); top.appendChild(b);
     });
-    var f = el("flow"); clear(f);
-    nav.slice(0, cur + 1).forEach(function (n, i) {
-      var b = h("button", "crumb" + (i === cur ? " current" : ""), n.t || "—");
-      b.type = "button";
-      b.addEventListener("click", function () { if (i < cur) { cur = i; render(); } });
-      f.appendChild(b);
-    });
   }
   function push(s, c, t) { nav = nav.slice(0, cur + 1); nav.push({ s: s, c: c || {}, t: t || "" }); cur = nav.length - 1; }
   function back() { if (cur > 0) { cur -= 1; render(); } }
@@ -626,6 +618,8 @@
 
   function card(title, right) {
     var sec = h("section", "card");
+    title = title || "";
+    if (!title) return sec;
     var row = h("div", "row between");
     row.appendChild(h("div", "label", title));
     if (right) row.appendChild(h("div", "sub", right));
@@ -684,22 +678,10 @@
   var V = {};
 
   function searchable(c, items, placeholder, build) {
-    var input = document.createElement("input");
-    input.type = "search"; input.className = "input"; input.placeholder = placeholder;
-    input.setAttribute("aria-label", placeholder); input.style.margin = "8px 0";
     var list = h("div");
     (items || []).forEach(function (item) { list.appendChild(build(item)); });
     var empty = h("div", "sub", (items || []).length ? "没有匹配的项目" : "暂无数据"); empty.hidden = (items || []).length > 0; list.appendChild(empty);
-    input.addEventListener("input", function () {
-      var q = input.value.trim().toLocaleLowerCase(), count = 0;
-      Array.prototype.forEach.call(list.children, function (node) {
-        if (node === empty) return;
-        var show = !q || node.textContent.toLocaleLowerCase().indexOf(q) >= 0;
-        node.hidden = !show; if (show) count++;
-      });
-      empty.hidden = count !== 0;
-    });
-    c.appendChild(input); c.appendChild(list);
+    c.appendChild(list);
   }
 
   V.home = function (wrap) {
@@ -747,7 +729,7 @@
       c.appendChild(pick(d.name, parts[0] || "", {
         onClick: function () { push("doc", { d: d }, "批红"); render(); } }));
     });
-    foot(c, "合计 " + money(docs.reduce(function (a, b) { return a + Number(b.price || 0); }, 0)), [{ text: "返回", onClick: back }]);
+    foot(c, "合计 " + money(docs.reduce(function (a, b) { return a + Number(b.price || 0); }, 0)), []);;
     wrap.appendChild(c);
   };
 
@@ -762,7 +744,7 @@
         var why = prompt("驳的理由（可留空）：", "") || "";
         done(await act({ action: "reject", target: d.doc_id, note: why })); await reload(); back();
       } }));
-    foot(c, "编号 " + (d.doc_id || "—"), [{ text: "返回", onClick: back }]);
+    foot(c, "编号 " + (d.doc_id || "—"), []);;
     wrap.appendChild(c);
   };
 
@@ -775,7 +757,6 @@
       c.appendChild(pick(s.name, s.current ? "当前" : (parts[0] || ""), {
         onClick: async function () { done(await act({ action: "direction", target: s.name })); await reload(); render(); } }));
     });
-    foot(c, "", [{ text: "返回", onClick: back }]);
     wrap.appendChild(c);
   };
 
@@ -801,7 +782,7 @@
       r.appendChild(h("div", "sub", parts[0] || ""));
       c.appendChild(r);
     });
-    foot(c, "净值已扣费，日结。", [{ text: "返回", onClick: back }]);
+    foot(c, "净值已扣费，日结。", []);;
     wrap.appendChild(c);
   };
 
@@ -811,7 +792,6 @@
       c.appendChild(pick(it.name, (it.head || "") + " · " + money(it.price), {
         onClick: function () { push("dept", { id: it.dept_id, name: it.name, it: it }, it.name); render(); } }));
     });
-    foot(c, "", [{ text: "返回", onClick: back }]);
     wrap.appendChild(c);
   };
 
@@ -829,7 +809,6 @@
       onClick: function () { push("staff", { id: ctx.id, name: ctx.name }, "名册"); render(); } }));
     if (jobs.length) c.appendChild(pick("招聘", jobs.length + " 个岗", {
       onClick: function () { push("recruit", { id: ctx.id, name: ctx.name }, "招聘"); render(); } }));
-    foot(c, "", [{ text: "返回", onClick: back }]);
     wrap.appendChild(c);
   };
 
@@ -841,14 +820,14 @@
     if (ctx && ctx.id) list = list.filter(function (s) { return s.dept_id === ctx.id; });
     var head = ctx && ctx.name ? ctx.name + " · 名册" : "名册";
     var right = total ? ("在册 " + total + " 人 · 抽样 " + list.length) : (list.length + " 人");
-    var c = card(head, right);
+    var c = card();
     searchable(c, list, "搜索姓名、岗位或部门", function (s) {
       var tail = s.fireable ? ("赔 " + money(s.price))
         : ((s.level || "") + "·" + (s.perf ? "绩效 " + s.perf : "")).replace(/^\·|\·$/, "");
       return pick(s.name + (s.post ? "·" + s.post : ""), tail, {
         onClick: function () { push("person", { id: s.dept_id, name: s.name, s: s }, s.name); render(); } });
     });
-    foot(c, "人的去留归人力部，这份只作参考。", [{ text: "返回", onClick: back }]);
+    foot(c, "人的去留归人力部，这份只作参考。", []);;
     wrap.appendChild(c);
   };
 
@@ -857,19 +836,17 @@
     var c = card(s.name, (s.dept || ""));
     c.appendChild(h("div", "sub", (s.note || "") + "　N+1 赔偿 " + money(s.price) + "。"));
     c.appendChild(h("div", "sub", "人的去留由人力部按绩效办，这里只看不动。"));
-    foot(c, "", [{ text: "返回", onClick: back }]);
     wrap.appendChild(c);
   };
 
   V.recruit = function (wrap, ctx) {
     var list = I("recruit");
     if (ctx && ctx.id) list = list.filter(function (j) { return j.dept_id === ctx.id; });
-    var c = card(ctx && ctx.name ? ctx.name + " · 招聘" : "招聘", list.length + " 个岗");
+    var c = card();
     searchable(c, list, "搜索岗位名称或部门", function (j) {
       return pick(j.name, (j.salary || "") + " 万/月", {
         onClick: function () { push("job", { id: j.dept_id, name: j.name, j: j }, j.name); render(); } });
     });
-    foot(c, "", [{ text: "返回", onClick: back }]);
     wrap.appendChild(c);
   };
 
@@ -878,14 +855,12 @@
     var c = card(j.name, j.dept || "");
     c.appendChild(h("div", "sub", j.note || ""));
     c.appendChild(h("div", "sub", "招聘由人力部按编制和缺口自己补，不用你发 offer。"));
-    foot(c, "", [{ text: "返回", onClick: back }]);
     wrap.appendChild(c);
   };
 
   V.report = function (wrap) {
     var c = card("经营报表", "月度");
     I("group").forEach(function (it) { kv(c, it.name + (it.note ? "（" + it.note + "）" : ""), money(it.price) + (it.unit === "%" ? "%" : "")); });
-    foot(c, "", [{ text: "返回", onClick: back }]);
     wrap.appendChild(c);
   };
 
@@ -898,7 +873,6 @@
         if (!confirm("清空所有离职/入职记录？")) return;
         done(await act({ action: "reset" })); await reload(); home();
       } }));
-    foot(c, "", [{ text: "返回", onClick: back }]);
     wrap.appendChild(c);
   };
 
@@ -916,7 +890,6 @@
       icon: "省", onClick: async function () {
         done(await act({ action: "policy", target: "cut" })); await reload(); render();
       } }));
-    foot(c, "", [{ text: "返回", onClick: back }]);
     wrap.appendChild(c);
   };
 
