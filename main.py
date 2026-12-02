@@ -264,6 +264,22 @@ class AmoMarketPlugin(Star):
     def _json(self, payload):
         return payload
 
+    def _web_guard(self, handler):
+        """写接口前置检查：拒绝跨站来源（不是鉴权，AstrBot 有登录态，这里挡 CSRF）。"""
+        async def wrapper(*args, **kwargs):
+            site = ""
+            try:
+                headers = getattr(web_request, "headers", None) if web_request is not None else None
+                if headers is not None:
+                    site = str(headers.get("sec-fetch-site") or "").strip().lower()
+            except Exception:
+                site = ""
+            if site == "cross-site":
+                logger.warning("[amo_market] 拒绝跨站写操作")
+                return {"code": 403, "message": "拒绝跨站请求"}
+            return await handler(*args, **kwargs)
+        return wrapper
+
     def _register_web_apis(self) -> None:
         routes = [
             ("/status", self.api_status, ["GET"]),
@@ -279,6 +295,8 @@ class AmoMarketPlugin(Star):
             ("/ticket", self.api_ticket, ["POST"]),
         ]
         for path, handler, methods in routes:
+            if methods == ["POST"]:
+                handler = self._web_guard(handler)
             try:
                 self.context.register_web_api("/" + PLUGIN_NAME + self.web_prefix + path, handler, methods, path)
             except TypeError:
