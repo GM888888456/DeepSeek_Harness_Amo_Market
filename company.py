@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""中国计算智脑集团：组织架构 / 人员名册 / 招聘 / 开除 / 经营报表（纯标准库）。
+"""智慧幻方科技集团：组织架构 / 人员名册 / 招聘 / 开除 / 经营报表（纯标准库）。
 
 用户口径（2026-11-25）：
-- 她的职业改为「中国计算智脑集团总裁」；
+- 她的职业改为「智慧幻方科技集团总裁」；
 - 世态不再摆市场品类，改成自家公司的经营盘子（营收、架构、部门、人员）；
 - 每个部门要能看出「能开除谁」，也要有在招岗位；
 - 买东西不再翻目录，改成「网络报价 → 扣款」。
@@ -22,21 +22,40 @@
 
 from __future__ import annotations
 
+import json
+import os
 from typing import Any, Dict, List, Optional
 
 GROUP = {
-    "name": "中国计算智脑集团",
+    "name": "智慧幻方科技集团",
     "short": "智脑",
     "since": 2019,
     "hq": "贵阳·观山湖（总部）",
     "branch": "京都·海淀（分部）",
     "business": "智能算力基础设施、大模型训练与推理服务、政企行业解决方案、自研推理芯片与整机",
-    "chair": "沈晓沫",
+    "chair": "沈心沫",
     "vice": ["林致远（常务副总裁·分管经营）", "周慕之（高级副总裁·分管技术）"],
-    "board": ["董事长 沈晓沫", "董事 沈卫兰（家族代表・不参与经营）", "独立董事 陆宗铭", "独立董事 何书棠"],
+    "board": ["董事长 沈心沫", "董事 沈卫兰（家族代表・不参与经营）", "独立董事 陆宗铭", "独立董事 何书棠"],
     "headcount": 3733,
     "note": "2019 年在贵阳观山湖起家，先做机房与算力租赁，2021 年转做大模型训练服务，2023 年推出自研推理卡「知源一号」，现在是西南算力盘子里的头部。",
 }
+
+
+def self_name(fallback: str = "她") -> str:
+    """她的名字从共享身份档案读：人格改名后自动跟上，不再写死在公司数据里。"""
+    try:
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        path = os.path.join(root, "plugin_data", "amo_identity.json")
+        with open(path, encoding="utf-8") as stream:
+            data = json.load(stream)
+        return str(data.get("name") or "").strip() or fallback
+    except Exception:
+        return fallback
+
+
+GROUP["chair"] = self_name(GROUP.get("chair") or "她")
+if GROUP.get("board"):
+    GROUP["board"][0] = "董事长 " + GROUP["chair"]
 
 # ── 部门 ──────────────────────────────────────────────────────────────
 DEPARTMENTS: List[Dict[str, Any]] = [
@@ -462,6 +481,9 @@ def dept(key: str) -> Optional[Dict[str, Any]]:
 
 def org_tree() -> Dict[str, Any]:
     """给面板/上下文用的整体架构树。"""
+    GROUP["chair"] = self_name(GROUP.get("chair") or "她")
+    if GROUP.get("board"):
+        GROUP["board"][0] = "董事长 " + GROUP["chair"]
     tree = {
         "group": dict(GROUP),
         "seats": {

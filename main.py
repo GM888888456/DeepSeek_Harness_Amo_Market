@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""我想永远陪着你-市场：只提供目录数据（药/菜/外卖/服装/首饰）。
+"""智慧幻方：公司：只提供目录数据（药/菜/外卖/服装/首饰）。
 
 判定不在这里：医疗按病挑药、她按口味挑菜、出门按场景搭衣服，都在各自的引擎里。
 这里只保证「东西够多、价格稳定、名字真实」，面板能看，插件能查。
@@ -314,7 +314,7 @@ class AmoMarketPlugin(Star):
             for meta in self.context.get_all_stars():
                 text = (str(getattr(meta, "name", "") or "") + " "
                         + str(getattr(meta, "module_path", "") or ""))
-                if "Amo_forever" in text or "我想永远陪着你-终端" in text:
+                if "Amo_forever" in text or "智慧幻方：终端" in text:
                     connected = True
                     break
         except Exception as exc:

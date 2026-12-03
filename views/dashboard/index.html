@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#f4f4f6" />
-  <title>中国计算智脑集团 · 经营台</title>
+  <meta name="theme-color" content="#f2f2f7" />
+  <title>智慧幻方科技集团 · 经营台</title>
   <!-- 只有终端那一份样式 -->
 <style>
     /* 终端没有的三种组件，按终端卡内行的尺度补：列表行、可选行、进度条已内置 */
@@ -35,9 +35,9 @@
 
     :root {
       color-scheme: light;
-      --bg1: #f4f4f6;
-      --bg2: #f4f4f6;
-      --card: #f4f4f6;
+      --bg1: #f2f2f7;
+      --bg2: #f2f2f7;
+      --card: #f2f2f7;
       --line: #e7e2f0;
       --text: #2c2738;
       --muted: #857d94;
@@ -441,7 +441,7 @@
     .world-overlay {
       position: fixed; inset: 0; z-index: 9999; padding: 0;
       display: flex; align-items: stretch; justify-content: center;
-      background: var(--bg, #f4f4f6);
+      background: var(--bg, #f2f2f7);
       overflow: hidden; touch-action: pan-y;
     }
     .world-overlay[hidden] { display: none; }
@@ -529,7 +529,7 @@
 <div class="wrap app">
   <header>
     <div style="display:flex;align-items:center">
-      <div class="brand" role="button" tabindex="0"><span class="dot"></span><span class="brand-name">中国计算智脑集团</span></div>
+      <div class="brand" role="button" tabindex="0"><span class="dot"></span><span class="brand-name">智慧幻方科技集团</span></div>
     </div>
     <div style="display:flex;align-items:center;gap:8px">
       <div class="clock" id="clock">--</div>
@@ -704,7 +704,7 @@
       icon: "会", onClick: function () { push("strategy", {}, "开会"); render(); } }));
     wrap.appendChild(c2);
 
-    var c3 = card("公司与钱");
+    var c3 = card("集团与钱");
     c3.appendChild(pick("进楼", "十四个部门", { icon: "楼", onClick: function () { push("depts", {}, "进楼"); render(); } }));
     c3.appendChild(pick("名册", (I("staff").length || 0) + " 人可动", { icon: "册", onClick: function () { push("staff", {}, "名册"); render(); } }));
     c3.appendChild(pick("招聘", (I("recruit").length || 0) + " 个岗", { icon: "招", onClick: function () { push("recruit", {}, "招聘"); render(); } }));

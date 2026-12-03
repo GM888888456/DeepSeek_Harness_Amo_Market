@@ -10,6 +10,8 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import os
 import time
 from typing import Any, Dict, List
 
@@ -20,7 +22,7 @@ PROFILE = {
     "hq": "贵阳·观山湖（与集团同楼）",
     "office": "北京·金融街（策略与研究）",
     "licence": "私募证券投资基金管理人（登记编号 P1069xxx）",
-    "chair": "沈晓沫（集团总裁兼实控人）",
+    "chair": "沈心沫（集团总裁兼实控人）",
     "gm": "陆宗铭（总经理，合规与渠道出身）",
     "cio": "周慕之（投资总监，兼集团高级副总裁）",
     "research": "何书棠（研究总监，因子与另类数据）",
@@ -29,6 +31,20 @@ PROFILE = {
     "staff": 96,
     "note": "2018 年拿牌照做指数增强起家，2021 年自建萤火算力，2023 年把算力与团队分出一支做智脑大模型；现在量化的钱养算力，算力喂模型。",
 }
+
+
+def self_name(fallback: str = "她") -> str:
+    try:
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        path = os.path.join(root, "plugin_data", "amo_identity.json")
+        with open(path, encoding="utf-8") as stream:
+            data = json.load(stream)
+        return str(data.get("name") or "").strip() or fallback
+    except Exception:
+        return fallback
+
+
+PROFILE["chair"] = "%s（集团总裁兼实控人）" % self_name("沈心沫")
 
 STRATEGIES = [
     {"id": "csi500", "name": "中证 500 指数增强", "aum": 40.0, "ytd": 18.6, "drawdown": -6.4,
